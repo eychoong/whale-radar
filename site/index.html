@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' https://api.hyperliquid.xyz; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>大户强平雷达</title>
+<meta name="description" content="Hyperliquid 大户在做多还是做空、离强平还有多远、刚刚动了什么。">
+<meta name="theme-color" content="#f2f2f4" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-title" content="强平雷达">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>大户强平雷达</h1>
+  <p id="status" role="status">正在读取…</p>
+</header>
+<main>
+  <div class="col">
+    <section class="o1">
+      <div class="head"><h2>盯的大户</h2><button id="add" class="btn" type="button">添加</button></div>
+      <p class="sub">离强平最近的排最上。曲线是近 7 天盈亏，点开看详情</p>
+      <div id="radar"></div>
+    </section>
+    <section class="o3">
+      <h2>全网大户多空</h2><p class="sub" id="aggsub">正在读取…</p><div id="agg"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="o2">
+      <h2>最近动作</h2><p class="sub" id="feedsub">近 7 天的开平仓、加减仓、反手和转账</p><div id="feed" tabindex="0" aria-label="最近动作"></div>
+    </section>
+    <section class="o4">
+      <h2>强平地图</h2><p class="sub">价格再走多远，会有多少大户仓位被强平</p>
+      <div class="seg" id="coins"></div><div id="liq"></div><div id="net"></div>
+    </section>
+  </div>
+  <section class="wide o5">
+    <h2>全网最大仓位</h2>
+    <p class="sub">按单个仓位大小排。「疑似做市／对冲」是按成交量和多空结构推测的，看不到他们在别的交易所的仓位</p>
+    <div class="scroll" id="board"></div>
+  </section>
+</main>
+<footer>
+  <p>数据来自 Hyperliquid 公开接口。只看得到 Hyperliquid 上的仓位，大户可能在别的交易所有反向仓位。不构成投资建议。</p>
+  <p>灵感来自<a href="https://x.com/LabSpeculation/status/2135596854352261208" target="_blank" rel="noopener noreferrer">投机实验室的文章</a>。你盯的地址只存在这台设备的浏览器里。</p>
+</footer>
+<dialog id="dlg" aria-labelledby="dlgt">
+  <h2 id="dlgt">添加大户</h2>
+  <label>钱包地址<input id="addr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
+  <label>名字（可不填）<input id="name" autocomplete="off" maxlength="16"></label>
+  <p id="err" class="down" role="alert"></p>
+  <div class="acts"><button id="reset" class="btn plain" type="button">恢复默认名单</button><span></span><button id="cancel" class="btn plain" type="button">取消</button><button id="ok" class="btn main" type="button">添加</button></div>
+</dialog>
+<div id="tip" aria-hidden="true"></div>
+<noscript>这个页面需要开启 JavaScript。</noscript>
+</body>
+</html>

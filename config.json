@@ -1,0 +1,19 @@
+{
+  "interval_sec": 60,
+  "scan_every_min": 60,
+  "scan_min_equity_usd": 1000000,
+  "event_min_usd": 250000,
+  "event_min_pct": 1.0,
+  "transfer_min_usd": 50000,
+  "near_liq_pct": 10,
+  "near_liq_rearm_pct": 12,
+  "notify_min_usd": 1000000,
+  "wallets": [
+    {"name": "HYPE头号", "address": "0x082e843a431aef031264dc232693dd710aedca88"},
+    {"name": "BTC空头", "address": "0x218a65e21eddeece7a9df38c6bbdd89f692b7da2"},
+    {"name": "BTC抄底", "address": "0x5d2822d7cf7f3aeefa3b92826645b5838b75caca"},
+    {"name": "ETH新户", "address": "0xeeade075ad49c18774e0aee2443633389226ec4d"},
+    {"name": "BTC反手", "address": "0xf17ee7727b73d356efcca6156f96e0be27de1332"},
+    {"name": "麻吉", "address": "0x020ca66c30bec2c4fe3861a94e4db4a498a35872"}
+  ]
+}

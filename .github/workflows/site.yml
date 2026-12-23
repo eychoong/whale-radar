@@ -1,0 +1,41 @@
+# Tests, scans the market, publishes site/ to GitHub Pages. No secrets are needed.
+name: site
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests
+        run: |
+          python3 -m unittest
+          node --test "tests/*.test.mjs"
+      - id: pages
+        uses: actions/configure-pages@v6
+      - name: Previous scan, to keep its history
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: curl -fsSL --retry 3 "$SITE/data/market.json" -o prev.json || echo "no previous scan"
+      - name: Scan
+        run: python3 -m whalemon export --prev prev.json --max-age-min 45
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

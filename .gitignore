@@ -1,0 +1,5 @@
+data/
+__pycache__/
+.pytest_cache/
+site/data/market.json
+.DS_Store
