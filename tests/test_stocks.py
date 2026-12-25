@@ -62,6 +62,7 @@ class Parsers(unittest.TestCase):
     def test_footnotes_tell_how_shares_were_bought(self):
         f = lambda note, **k: S.parse_form4(form4(tx("P", 100, 10, 1100), note=note, **k))
         self.assertTrue(f("These securities were purchased in an underwritten public offering.")[0]["deal"])
+        self.assertTrue(f("Each share and warrant was purchased as a part of a unit that consists of one share and one-half of a warrant.")[0]["deal"])
         self.assertFalse(f("Weighted average price.")[0]["deal"])
         self.assertEqual(f("Common Shares purchased under the Employee Stock Purchase Plan (ESPP)."), [])
         self.assertEqual(f("", sym="PMPEX"), [])  # mutual fund

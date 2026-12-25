@@ -144,8 +144,8 @@ ENTITY = re.compile(r"\b(LLC|L\.?L\.?C|LP|L\.P|LLP|INC|CORP|CORPORATION|LTD|LIMI
                     r"GROUP|FOUNDATION|INVESTMENTS?|VENTURES)\b", re.I)
 # How the filer's own footnotes describe trades that were not made on the open market.
 OFFERING = re.compile(r"public offering|underwritten|underwriting|merger agreement|plan of merger|tender offer|private placement|registered direct|securities purchase agreement|subscription agreement|"
-                      r"rights offering|directed share", re.I)
-COMPANY_PLAN = re.compile(r"stock purchase plan|\bESPP\b|obligations pursuant to awards|cashless exercise", re.I)
+                      r"rights offering|directed share|part of a unit|accompanying warrant|transactions contemplated by", re.I)
+COMPANY_PLAN = re.compile(r"stock purchase plan|\bESPP\b|obligations pursuant to awards|cashless exercise|dividend was credited", re.I)
 
 
 def role(owners):
