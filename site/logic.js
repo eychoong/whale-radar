@@ -1,4 +1,5 @@
 // Pure rules: no network, no page. Mirrors whalemon/events.py; tested by tests/logic.test.mjs.
+import {lang, say} from "./lang.js";
 
 export const MOVE_GAP = 15 * 60e3, DAY = 864e5;
 const EPS = 1e-6;
@@ -102,21 +103,24 @@ export function directionStats(fills, coin, szi, from) {
   return {since: exact ? since : null, flips};
 }
 
-export const KIND = {OPEN: "开仓", ADD: "加仓", REDUCE: "减仓", FLIP: "反手", CLOSE: "平仓", LIQ: "被强平", IN: "转入", OUT: "转出", UNKNOWN: "未知转账"};
-export const sideText = z => z > 0 ? "做多" : "做空";
+export const kindText = k => ({OPEN: say("开仓", "Opened"), ADD: say("加仓", "Added"), REDUCE: say("减仓", "Reduced"), FLIP: say("反手", "Flipped"),
+  CLOSE: say("平仓", "Closed"), LIQ: say("被强平", "Liquidated"), IN: say("转入", "Deposited"), OUT: say("转出", "Withdrew"), UNKNOWN: say("未知转账", "Unknown transfer")})[k];
+export const sideText = z => z > 0 ? say("做多", "Long") : say("做空", "Short");
 export const coinText = c => c.includes(":") ? c.split(":")[1] + "(" + c.split(":")[0] + ")" : c;
+const SHORT = new Intl.NumberFormat("en-US", {notation: "compact", maximumSignificantDigits: 3});
 export function usd(v) {
   const a = Math.abs(v);
   const s = a >= 1e8 ? (a / 1e8).toFixed(2) + "亿" : a >= 1e5 ? Math.round(a / 1e4) + "万" : a >= 1e4 ? (a / 1e4).toFixed(1) + "万" : String(Math.round(a));
-  return (v < 0 ? "-$" : "$") + s;
+  return (v < 0 ? "-$" : "$") + say(s, SHORT.format(Math.round(a)));
 }
 export function describe(e) {
-  if (e.kind === "IN" || e.kind === "OUT") return KIND[e.kind] + " " + usd(e.usd);
-  if (e.kind === "UNKNOWN") return KIND.UNKNOWN + " " + usd(e.usd) + "（" + e.type + "）";
-  const c = coinText(e.coin), gain = Math.abs(e.pnl) >= 1000 ? "，实现盈亏 " + usd(e.pnl) : "";
-  if (e.kind === "FLIP") return "反手" + sideText(e.to) + " " + c + " " + usd(e.usd) + gain;
-  if (e.kind === "CLOSE") return "平掉" + sideText(e.from) + " " + c + " " + usd(e.usd) + gain;
-  return KIND[e.kind] + " " + sideText(e.to || e.from) + " " + c + " " + usd(e.usd) + gain;
+  if (e.kind === "IN" || e.kind === "OUT") return kindText(e.kind) + " " + usd(e.usd);
+  if (e.kind === "UNKNOWN") return kindText(e.kind) + " " + usd(e.usd) + say(`（${e.type}）`, ` (${e.type})`);
+  const what = z => (lang === "en" ? sideText(z).toLowerCase() : sideText(z)) + " " + coinText(e.coin) + " " + usd(e.usd)
+    + (Math.abs(e.pnl) >= 1000 ? say("，实现盈亏 ", ", realized P/L ") + usd(e.pnl) : "");
+  if (e.kind === "FLIP") return say("反手", "Flipped to ") + what(e.to);
+  if (e.kind === "CLOSE") return say("平掉", "Closed ") + what(e.from);
+  return (e.kind === "ADD" ? say("加仓", "Added to") : kindText(e.kind)) + " " + what(e.to || e.from);
 }
 
 export function cleanWallets(list) {

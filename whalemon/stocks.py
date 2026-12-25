@@ -130,7 +130,7 @@ def read_fund(sec, fund, old):
     prev_q = rest[0] if rest and (datetime.fromisoformat(now_q) - datetime.fromisoformat(rest[0])).days < 100 else None
     acc = sorted(f["accessionNumber"] for q in (now_q, prev_q) if q for f in by[q])
     if old and old["acc"] == acc:
-        return {**old, "name": fund["name"]}
+        return {**old, "name": fund["name"], "en": fund.get("en", "")}
     new = holdings(sec, fund["cik"], by[now_q])
     if not new:
         raise S.SecError("13F without holdings")
@@ -143,7 +143,7 @@ def read_fund(sec, fund, old):
         classes.setdefault(h["co"], set()).add(h["cls"])
     title = lambda h: f"{h['co']} {h['cls']}" if len(classes[h["co"]]) > 1 else h["co"]  # Alphabet has two kinds of shares
     latest = max(by[now_q], key=lambda f: f["filingDate"])
-    return {"name": fund["name"], "cik": fund["cik"], "co": co, "period": now_q, "filed": latest["filingDate"], "acc": acc,
+    return {"name": fund["name"], "en": fund.get("en", ""), "cik": fund["cik"], "co": co, "period": now_q, "filed": latest["filingDate"], "acc": acc,
             "url": S.page_of(S.path_of(fund["cik"], latest["accessionNumber"])), "total": round(total),
             "n": sum(1 for h in new.values() if not h["opt"]),
             "top": [{"co": title(h), "opt": h["opt"], "usd": round(h["usd"])} for h in top],

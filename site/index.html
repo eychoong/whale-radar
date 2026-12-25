@@ -5,88 +5,93 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' https://api.hyperliquid.xyz; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>大户强平雷达</title>
-<meta name="description" content="大户在做多还是做空、离强平还有多远、刚刚动了什么。包含加密货币和美股。">
+<title data-en="Whale Radar">大户强平雷达</title>
+<meta name="description" content="大户在做多还是做空、离强平还有多远、刚刚动了什么。包含加密货币和美股。" data-en="Are whales long or short, how close are they to liquidation, and what did they just do? Crypto and US stocks.">
 <meta name="theme-color" content="#f2f2f4" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme:dark)">
-<meta name="apple-mobile-web-app-title" content="强平雷达">
-<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="强平雷达" data-en="Whale Radar">
+<link rel="manifest" href="manifest.webmanifest" data-en="manifest.en.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="lang.js">
+<link rel="modulepreload" href="logic.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="api.js">
+<link rel="modulepreload" href="stocks.js">
 <script type="module" src="app.js"></script>
 </head>
-<body>
+<body class="wait">
 <header>
-  <h1>大户强平雷达</h1>
-  <p id="status" role="status">正在读取…</p>
-  <nav class="seg pages" id="pages" aria-label="市场"></nav>
+  <div class="head"><h1 data-en="Whale Radar">大户强平雷达</h1><button id="lang" class="btn plain" type="button" data-en="中文">English</button></div>
+  <p id="status" role="status" data-en="Loading…">正在读取…</p>
+  <nav class="seg pages" id="pages"></nav>
 </header>
 <main id="crypto">
   <div class="col">
     <section class="o1">
-      <div class="head"><h2>盯的大户</h2><button id="add" class="btn" type="button">添加</button></div>
-      <p class="sub">离强平最近的排最上。曲线是近 7 天盈亏，点开看详情</p>
+      <div class="head"><h2 data-en="Whales you follow">盯的大户</h2><button id="add" class="btn" type="button" data-en="Add">添加</button></div>
+      <p class="sub" data-en="Closest to liquidation first. The curve is profit and loss over 7 days. Tap a row for details">离强平最近的排最上。曲线是近 7 天盈亏，点开看详情</p>
       <div id="radar"></div>
     </section>
     <section class="o3">
-      <h2>全网大户多空</h2><p class="sub" id="aggsub">正在读取…</p><div id="agg"></div>
+      <h2 data-en="All whales: long vs short">全网大户多空</h2><p class="sub" id="aggsub" data-en="Loading…">正在读取…</p><div id="agg"></div>
     </section>
   </div>
   <div class="col">
     <section class="o2">
-      <h2>最近动作</h2><p class="sub" id="feedsub">近 7 天的开平仓、加减仓、反手和转账</p><div class="feed" id="feed" tabindex="0" aria-label="最近动作"></div>
+      <h2 id="feedt" data-en="Recent moves">最近动作</h2><p class="sub" id="feedsub"></p><div class="feed" id="feed" tabindex="0" aria-labelledby="feedt"></div>
     </section>
     <section class="o4">
-      <h2>强平地图</h2><p class="sub">价格再走多远，会有多少大户仓位被强平</p>
+      <h2 data-en="Liquidation map">强平地图</h2><p class="sub" data-en="How much whale money gets liquidated if the price moves this far">价格再走多远，会有多少大户仓位被强平</p>
       <div class="seg" id="coins"></div><div id="liq"></div><div id="net"></div>
     </section>
   </div>
   <section class="wide o5">
-    <h2>全网最大仓位</h2>
-    <p class="sub">按单个仓位大小排。「疑似做市／对冲」是按成交量和多空结构推测的，看不到他们在别的交易所的仓位</p>
+    <h2 data-en="Biggest positions">全网最大仓位</h2>
+    <p class="sub" data-en="Ranked by single position. “Likely market maker” and “Likely hedged” are guesses from trading volume and long/short balance. Positions on other exchanges can't be seen">按单个仓位大小排。「疑似做市／对冲」是按成交量和多空结构推测的，看不到他们在别的交易所的仓位</p>
     <div class="scroll" id="board"></div>
   </section>
 </main>
 <main id="us" hidden>
   <div class="col">
     <section class="o1">
-      <h2>公司内部人买卖</h2><p class="sub">高管、董事和 10% 大股东自己掏钱在市场上的买卖，成交后 2 个工作日内申报。期权行权、发股和缴税不算</p>
-      <div class="seg" id="ways"></div><div id="clusters"></div><div class="feed" id="insiders" tabindex="0" aria-label="公司内部人买卖"></div>
+      <h2 id="insiderst" data-en="Insider trades">公司内部人买卖</h2><p class="sub" data-en="Officers, directors and 10% owners trading on the market with their own money, reported within 2 business days. Option exercises, stock grants and tax are left out">高管、董事和 10% 大股东自己掏钱在市场上的买卖，成交后 2 个工作日内申报。期权行权、发股和缴税不算</p>
+      <div class="seg" id="ways"></div><div id="clusters"></div><div class="feed" id="insiders" tabindex="0" aria-labelledby="insiderst"></div>
     </section>
     <section class="o4">
-      <h2>举牌：持股超过 5%</h2><p class="sub">买到 5% 以上并打算影响公司的股东，5 个工作日内申报（13D）</p>
-      <div class="seg" id="kinds"></div><div class="feed" id="stakes" tabindex="0" aria-label="持股超过 5%"></div>
+      <h2 id="stakest" data-en="Stakes over 5%">举牌：持股超过 5%</h2><p class="sub" data-en="Investors who own more than 5% and may try to influence the company, reported within 5 business days (13D)">买到 5% 以上并打算影响公司的股东，5 个工作日内申报（13D）</p>
+      <div class="seg" id="kinds"></div><div class="feed" id="stakes" tabindex="0" aria-labelledby="stakest"></div>
     </section>
   </div>
   <div class="col">
     <section class="o2">
-      <h2>链上大户的美股多空</h2><p class="sub" id="usaggsub">正在读取…</p><div id="usagg"></div>
-      <h3>强平地图</h3><div class="seg" id="uscoins"></div><div id="usliq"></div>
+      <h2 data-en="Whales in US stocks: long vs short">链上大户的美股多空</h2><p class="sub" id="usaggsub" data-en="Loading…">正在读取…</p><div id="usagg"></div>
+      <h3 data-en="Liquidation map">强平地图</h3><div class="seg" id="uscoins"></div><div id="usliq"></div>
     </section>
     <section class="o3">
-      <h2>大机构持仓</h2><p class="sub">季度末的快照，最多晚 45 天公布（13F）。只有美股多头和期权，看不到做空，现在可能已经变了</p>
+      <h2 data-en="What big funds hold">大机构持仓</h2><p class="sub" data-en="A snapshot from the end of the quarter, published up to 45 days later (13F). It shows US stocks owned and options, never short positions, and may have changed since">季度末的快照，最多晚 45 天公布（13F）。只有美股多头和期权，看不到做空，现在可能已经变了</p>
       <div id="funds"></div>
     </section>
   </div>
   <section class="wide o5">
-    <h2>链上最大的美股仓位</h2>
-    <p class="sub">Hyperliquid 上的美股永续合约，24 小时交易。点「盯」会加到「加密货币」页的名单里，每 30 秒更新</p>
+    <h2 data-en="Biggest on-chain positions in US stocks">链上最大的美股仓位</h2>
+    <p class="sub" data-en="US stock perpetuals on Hyperliquid, traded around the clock. “Follow” adds an account to your list on the Crypto page, updated every 30 seconds">Hyperliquid 上的美股永续合约，24 小时交易。点「盯」会加到「加密货币」页的名单里，每 30 秒更新</p>
     <div class="scroll" id="usboard"></div>
   </section>
 </main>
 <footer>
-  <p>仓位来自 Hyperliquid 公开接口，美股申报来自美国证监会（SEC EDGAR）。只看得到 Hyperliquid 上的仓位，大户可能在别的地方有反向仓位。不构成投资建议。</p>
-  <p>灵感来自<a href="https://x.com/LabSpeculation/status/2135596854352261208" target="_blank" rel="noopener noreferrer">投机实验室的文章</a>。你盯的地址只存在这台设备的浏览器里。</p>
+  <p data-en="Positions come from Hyperliquid's public API, US filings from the SEC (EDGAR). Only positions on Hyperliquid are visible, so a whale may hold the opposite position elsewhere. Not investment advice.">仓位来自 Hyperliquid 公开接口，美股申报来自美国证监会（SEC EDGAR）。只看得到 Hyperliquid 上的仓位，大户可能在别的地方有反向仓位。不构成投资建议。</p>
+  <p><span data-en="Inspired by ">灵感来自</span><a href="https://x.com/LabSpeculation/status/2135596854352261208" target="_blank" rel="noopener noreferrer" data-en="an article by LabSpeculation">投机实验室的文章</a><span data-en=". The addresses you follow are stored only in this device's browser.">。你盯的地址只存在这台设备的浏览器里。</span></p>
 </footer>
 <dialog id="dlg" aria-labelledby="dlgt">
-  <h2 id="dlgt">添加大户</h2>
-  <label>钱包地址<input id="addr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
-  <label>名字（可不填）<input id="name" autocomplete="off" maxlength="16"></label>
+  <h2 id="dlgt" data-en="Add a whale">添加大户</h2>
+  <label><span data-en="Wallet address">钱包地址</span><input id="addr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
+  <label><span data-en="Name (optional)">名字（可不填）</span><input id="name" autocomplete="off" maxlength="16"></label>
   <p id="err" class="down" role="alert"></p>
-  <div class="acts"><button id="reset" class="btn plain" type="button">恢复默认名单</button><span></span><button id="cancel" class="btn plain" type="button">取消</button><button id="ok" class="btn main" type="button">添加</button></div>
+  <div class="acts"><button id="reset" class="btn plain" type="button" data-en="Restore default list">恢复默认名单</button><span></span><button id="cancel" class="btn plain" type="button" data-en="Cancel">取消</button><button id="ok" class="btn main" type="button" data-en="Add">添加</button></div>
 </dialog>
 <div id="tip" aria-hidden="true"></div>
-<noscript>这个页面需要开启 JavaScript。</noscript>
+<noscript>这个页面需要开启 JavaScript。This page needs JavaScript.</noscript>
 </body>
 </html>

@@ -2,6 +2,9 @@
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0c0c0d;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#2e2e30;--long:#2ab56c;--short:#dc3c3d;--up:#4fd08c;--down:#ff7b78;--tag:#6aabf1;--onmain:#0c0c0d}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%}
+/* Nothing is painted before the language is set. If the scripts fail, the page still appears after 2 s. */
+.wait{visibility:hidden;animation:show 0s 2s forwards}
+@keyframes show{to{visibility:visible}}
 header,main,footer{max-width:1120px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left))}
 header{padding-top:max(22px,env(safe-area-inset-top));padding-bottom:12px}
 h1{font-size:24px;line-height:1.25;margin:0}
@@ -21,12 +24,15 @@ section{background:var(--card);border-radius:18px;padding:16px 18px;min-width:0}
 .btn{font:inherit;font-size:13px;border:0;border-radius:9px;padding:6px 12px;min-height:32px;background:var(--page);color:var(--ink);cursor:pointer}
 .btn.main{background:var(--tag);color:var(--onmain)}
 .btn.plain{background:none;color:var(--ink2)}
+#lang{background:var(--card);flex:none}
 .btn.small{padding:1px 8px;min-height:24px;font-size:12px;margin-left:8px}
 :is(button,a,input,.feed):focus-visible{outline:2px solid var(--tag);outline-offset:2px;border-radius:6px}
 .w{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;font:inherit;color:inherit;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 104px 112px;gap:12px;align-items:center}
 .name{font-weight:600}
 .name small{font-weight:400;color:var(--ink2);margin-left:5px}
-.tag{color:var(--tag);font-size:12px;margin-left:6px;white-space:nowrap}
+.tag{color:var(--tag);font-size:12px;margin-left:6px;white-space:nowrap;display:inline-block}
+.who{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px}
+.who .tag{margin-left:0}
 .r{text-align:right;font-variant-numeric:tabular-nums}
 .dist{font-weight:600}
 .up{color:var(--up)}
@@ -36,6 +42,7 @@ section{background:var(--card);border-radius:18px;padding:16px 18px;min-width:0}
 .more dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px 14px;margin:0 0 10px}
 dt{color:var(--ink2);font-size:12px}
 dd{margin:0;font-variant-numeric:tabular-nums}
+.more :is(th,td):not(:first-child){padding-inline:6px}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th{font-weight:400;color:var(--ink2);font-size:12px;text-align:right;padding:4px 8px;white-space:nowrap}
@@ -70,6 +77,7 @@ a:hover{text-decoration:underline}
 .e div{overflow-wrap:anywhere}
 .e a{white-space:nowrap}
 #us .e{grid-template-columns:40px minmax(0,1fr)}
+:lang(en) #us .e{grid-template-columns:46px minmax(0,1fr)}
 #net{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}
 #net:empty{display:none}
 #net svg{margin-top:6px;display:block}
@@ -90,6 +98,7 @@ dialog input{display:block;width:100%;margin-top:4px;font:inherit;font-size:16px
   .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}
   section{padding:14px}
   .w{grid-template-columns:minmax(0,1fr) 44px 90px;gap:6px}
+  :lang(en) .w:not(.f){grid-template-columns:minmax(0,1fr) 44px 98px}
   .w .mut{white-space:nowrap}
   .feed{max-height:340px}
 }
