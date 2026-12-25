@@ -13,7 +13,8 @@ version. New: each visitor can choose their own wallets, and the page can be sav
 | | Target |
 |---|---|
 | Cost | $0 a month |
-| Freshness | watched wallets 30 s, market scan about hourly |
+| Freshness | watched wallets 30 s, market scan hourly |
+| Language | 中文 and English |
 | First view | positions within about 5 s |
 | Upkeep | none: no server, no database, no keys |
 | Privacy | no login, no tracking; a visitor's wallet list stays in their browser |
@@ -30,10 +31,10 @@ version. New: each visitor can choose their own wallets, and the page can be sav
  │ app.js    screen         │                         └──────────────▲───────────────┘
  │ api.js    rate limit     │                                        │ publish
  │ logic.js  pure rules     │                         ┌──────────────┴───────────────┐
- │ localStorage: wallets    │                         │ Actions: hourly job          │
- └───────────┬──────────────┘                         │ tests → export.py → deploy   │
-             │ every 30 s                             └──────────────┬───────────────┘
-             │ positions, fills, transfers                           │ ~8 min per run
+ │ lang.js   two languages  │                         │ Actions: hourly job          │
+ │ localStorage: wallets    │                         │ tests → export.py → deploy   │
+ └───────────┬──────────────┘                         └──────────────┬───────────────┘
+             │ every 30 s: positions, fills, transfers               │ ~14 min per run
              ▼                                                       ▼
         ┌────────────────────── Hyperliquid public API ──────────────────────┐
         └────────────────────────────────────────────────────────────────────┘
@@ -70,13 +71,38 @@ and the position before and after says what it was.
 A new visitor therefore sees full history at once. TWAP trades are fetched separately and merged, and all
 sub-exchanges are read, for the reasons in DESIGN.md.
 
+### The hourly clock
+GitHub drops most runs of a scheduled workflow: with an hourly schedule this one ran every 4 to 8 hours (23 to 25 Dec
+2026). Three small workflows replace the schedule:
+
+| File | Started by | Does |
+|---|---|---|
+| `hourly.yml` | itself | waits 59 min in an environment with a wait timer, then starts its next round and `site.yml` |
+| `site.yml` | the clock, a push to `main`, or by hand | scans and publishes; starts the clock if no round is waiting |
+| `backup.yml` | GitHub's schedule | starts `site.yml` if the last run began over 75 min ago |
+
+- **A wait timer uses no runner.** Sleeping inside a job would keep a machine busy all day for nothing.
+- **It cannot run away.** Without the timer a round ends in seconds, so it goes on only if one of the last three waited.
+- **One clock at a time.** All rounds share one concurrency group, so a second one waits and is then replaced.
+- **The schedule has its own file** because GitHub switches a scheduled workflow off after 60 days without a commit.
+
+Considered and left out: a more frequent schedule alone (the gaps look like a limit per repository, not bad luck), and an
+outside timer service (it would need an account and a token that can start workflows).
+
+### Two languages
+Every text is written as a pair, `say("中文", "English")`, and the fixed parts of `index.html` carry their English in
+`data-en`. There are no text files to keep in step, and tests fail if a Chinese text has no English. Money (亿/万 or
+M/B), dates, fund names and the default wallets' names follow the language; names typed by a visitor and names from SEC
+filings do not. The page opens in the visitor's saved choice, else the browser's language, and is not painted before the
+language is set. Switching draws everything again from what is already loaded.
+
 ### Errors
 | Failure | What the visitor sees |
 |---|---|
 | Rate limit or timeout | automatic retry with backoff |
 | One sub-exchange fails | last known positions, marked as old |
 | Hyperliquid unreachable | a clear message; the last data stays on screen |
-| Hourly job fails | the previous site stays up; the scan is marked old after 3 h |
+| Hourly job fails | the previous site stays up; the clock goes on; the scan is marked old after 3 h |
 | Tab hidden | refreshing pauses, and resumes when it is opened again |
 
 ### Security
@@ -116,19 +142,19 @@ If the SEC refuses or fails, the previous file is published again and the page s
 | First load, 6 wallets | ~750 weight | 1,200 / min per visitor |
 | Steady state, 6 wallets | ~360 / min | same |
 | Visitors | static files only | GitHub Pages' soft 100 GB a month |
-| Hourly job | ~8 min × 24 a day, plus about 5 for stock contracts and up to 20 for filings | free for public repositories |
+| Hourly job | about 14 min × 24 a day, a few more when a new day of filings arrives | free for public repositories |
 
 More visitors cost nothing extra because each one uses their own rate limit. The watchlist is capped at 15.
 
-**Known weak points:** GitHub can start hourly jobs late, and it turns off schedules in a public repository after
-60 days without activity. Visitors in networks that block Hyperliquid get no live data.
+**Known weak points:** if GitHub loses a round of the clock, the next scan waits for the irregular backup. Visitors in
+networks that block Hyperliquid get no live data.
 
 ## 5. Trade-offs
 
 | Decision | Gained | Given up |
 |---|---|---|
 | Browser reads the API directly | free, no server, scales by itself | no push alerts; nothing is watched while no one is looking |
-| GitHub Pages and Actions | free, uses your existing account | code must be public; scan timing is approximate |
+| GitHub Pages and Actions | free, uses your existing account | code must be public; the hourly clock is home-made |
 | Plain HTML and JavaScript | no build step, nothing to update | hand-written screen code |
 | Moves rebuilt from trades | complete 7-day history from the first visit | moves under $250k are left out |
 | Wallet list in the browser | no accounts, private | does not follow a visitor to another device |

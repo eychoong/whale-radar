@@ -9,6 +9,7 @@ const FAST = 30e3, SLOW = 300e3, OVERLAP = 600e3, MAX_WALLETS = 15, NEAR = 10, W
 const open = new Set(), data = new Map();   // address -> everything known about that wallet
 const account = a => link(a.slice(0, 6) + "…" + a.slice(-4), "https://hypurrscan.io/address/" + a);
 let market = null, wallets = [], dexList = null, dexAt = 0, pick = "BTC", stockPick = "", page = "", lastRead = 0, failing = false, busy = false;
+let ready = false; // the first read of the scan is over, whether it worked or not
 
 /* ---------- watchlist, kept in this browser ---------- */
 function loadWallets() {
@@ -123,6 +124,7 @@ function render() {
   if (key) document.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({preventScroll: true});
 }
 function status() {
+  if (!ready) return;
   const s = $("status"), late = lastRead && Date.now() - lastRead > 4 * FAST;
   if (page === "us") {
     const [text, bad] = filingsStatus();
@@ -260,6 +262,7 @@ $("lang").onclick = () => {
   speak(say("en", "zh"));
   try { localStorage.setItem("lang", lang); } catch { /* kept until reload */ }
   drawPages();
+  if (!ready) return;
   drawMarket();
   drawFilings();
   render();
@@ -280,6 +283,7 @@ setInterval(status, 15e3);
 setInterval(async () => { if (!document.hidden) { await readMarket(); drawMarket(); if (page === "us") show(page); } }, 6e5);
 addEventListener("hashchange", () => show(location.hash === "#us" ? "us" : ""));
 await readMarket();
+ready = true;
 wallets = loadWallets();
 drawMarket();
 render();

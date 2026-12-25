@@ -27,7 +27,8 @@ jobs:
           api=repos/$GITHUB_REPOSITORY/actions/workflows/hourly.yml
           waiting=$(gh api "$api/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed" and .status != "in_progress")] | length')
           echo "rounds waiting: $waiting"
-          [ "$waiting" != 0 ] || gh api -X POST "$api/dispatches" -f ref="$GITHUB_REF_NAME"
+          [ "$waiting" != 0 ] || gh api -X POST "$api/dispatches" -f ref="$GITHUB_REF_NAME" ||
+            echo "::warning::The hourly clock is stopped and could not be started. Is the workflow 'hourly' disabled?"
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -45,8 +46,10 @@ jobs:
         run: |
           curl -fsSL --retry 3 "$SITE/data/market.json" -o prev.json || echo "no previous scan"
           curl -fsSL --retry 3 "$SITE/data/stocks.json" -o prev-stocks.json || echo "no previous filings"
+      # Reusing a recent scan is for pushes in a row. The age counts from the end of a scan, which takes up to 15 minutes,
+      # so with 45 here a slow scan would make the next hourly one be skipped.
       - name: Scan
-        run: python3 -m whalemon export --prev prev.json --max-age-min 45
+        run: python3 -m whalemon export --prev prev.json --max-age-min 30
       # A problem at the SEC must not stop the rest of the site; the previous filings are published again.
       - name: US stock filings
         continue-on-error: true

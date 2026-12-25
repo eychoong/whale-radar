@@ -62,6 +62,11 @@ class Clock(unittest.TestCase):
         for runs in ([], [ran("completed", 70, 60)], [ran("in_progress", 60)]):
             self.assertEqual(self.go("site.yml", runs)[:2], (["hourly.yml ref=main"], 0))
 
+    def test_a_paused_clock_does_not_make_the_scan_look_failed(self):
+        started, code, out = self.go("site.yml", [ran("completed", 70, 60)], ["hourly.yml"])
+        self.assertEqual((started, code), (["hourly.yml ref=main"], 0))
+        self.assertIn("::warning::", out)
+
     def test_the_backup_steps_in_only_when_the_last_scan_is_old(self):
         self.assertEqual(self.go("backup.yml", [ran("completed", 62, 15)])[:2], ([], 0))
         self.assertEqual(self.go("backup.yml", [ran("completed", 80, 15)])[:2], (["site.yml ref=main"], 0))

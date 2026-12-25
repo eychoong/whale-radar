@@ -4,8 +4,6 @@
 name: hourly
 on:
   workflow_dispatch:
-  push: # trial on this branch, removed before publishing
-    branches: [claude/funny-planck-5wuene]
 permissions:
   actions: write
 concurrency:
@@ -18,10 +16,6 @@ jobs:
       name: hourly
       deployment: false
     steps:
-      - if: github.event_name == 'push' # trial: may this workflow start a scan?
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site.yml/dispatches" -f ref=main && echo "scan started"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |

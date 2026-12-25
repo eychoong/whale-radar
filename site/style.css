@@ -97,8 +97,7 @@ dialog input{display:block;width:100%;margin-top:4px;font:inherit;font-size:16px
   .col{display:contents}
   .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}
   section{padding:14px}
-  .w{grid-template-columns:minmax(0,1fr) 44px 90px;gap:6px}
-  :lang(en) .w:not(.f){grid-template-columns:minmax(0,1fr) 44px 98px}
+  .w{grid-template-columns:minmax(0,1fr) 44px 98px;gap:6px}
   .w .mut{white-space:nowrap}
   .feed{max-height:340px}
 }
