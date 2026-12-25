@@ -1,5 +1,5 @@
 """SEC EDGAR client and filing parsers. Free, no key, read-only. The parsers are pure, so they are easy to test."""
-import json, os, re, statistics, time, urllib.error, urllib.request
+import json, os, re, statistics, threading, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 FILES, DATA = "https://www.sec.gov/Archives", "https://data.sec.gov"
@@ -19,14 +19,18 @@ class Refused(SecError):
 class Sec:
     def __init__(self, agent=AGENT, tries=3, sleep=time.sleep, clock=time.monotonic):
         self.agent, self.tries, self.sleep, self.clock, self.next = agent, tries, sleep, clock, 0.0
+        self.lock = threading.Lock()
 
     def text(self, url):
         if not self.agent:
             raise Refused("set SEC_USER_AGENT to \"name email\", the SEC requires a contact")
         err = None
         for i in range(self.tries):
-            self.sleep(max(0.0, self.next - self.clock()))
-            self.next = self.clock() + 1 / RATE
+            with self.lock:  # threads share one pace: each takes the next free slot
+                now = self.clock()
+                slot = max(now, self.next)
+                self.next = slot + 1 / RATE
+            self.sleep(slot - now)
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": self.agent}), timeout=30) as r:
                     return r.read().decode("utf-8", "replace")
@@ -131,16 +135,17 @@ def yes(node, path):
 
 
 # ---------- Form 4: company insiders ----------
-MAX_USD = 50e9  # a "price" that is really the total makes absurd amounts
+MAX_PRICE = 10_000  # above this the filer typed the total into the price box; only Berkshire's A shares really cost more
+NOT_SHARES = re.compile(r"preferred|\bnotes?\b|debenture|\bbonds?\b|warrant", re.I)
 NO_SYMBOL = {"", "NONE", "N/A", "NA", "NULL"}
 
 
 ENTITY = re.compile(r"\b(LLC|L\.?L\.?C|LP|L\.P|LLP|INC|CORP|CORPORATION|LTD|LIMITED|PLC|TRUST|FUNDS?|PARTNERS|HOLDINGS?|ADVISORS|MANAGEMENT|CAPITAL|"
                     r"GROUP|FOUNDATION|INVESTMENTS?|VENTURES)\b", re.I)
-# How the filer's own footnotes describe purchases that were not made on the open market.
-OFFERING = re.compile(r"public offering|private placement|registered direct|securities purchase agreement|subscription agreement|"
+# How the filer's own footnotes describe trades that were not made on the open market.
+OFFERING = re.compile(r"public offering|underwritten|underwriting|merger agreement|plan of merger|tender offer|private placement|registered direct|securities purchase agreement|subscription agreement|"
                       r"rights offering|directed share", re.I)
-COMPANY_PLAN = re.compile(r"stock purchase plan|\bESPP\b|obligations pursuant to awards", re.I)
+COMPANY_PLAN = re.compile(r"stock purchase plan|\bESPP\b|obligations pursuant to awards|cashless exercise", re.I)
 
 
 def role(owners):
@@ -184,7 +189,7 @@ def parse_form4(text):
             if val(t, "transactionCoding/transactionCode") != code:
                 continue
             n, px = num(t, "transactionAmounts/transactionShares"), num(t, "transactionAmounts/transactionPricePerShare")
-            if n * px > MAX_USD:
+            if px > MAX_PRICE and not sym.startswith("BRK") or NOT_SHARES.search(val(t, "securityTitle")):
                 continue
             shares, usd, last = shares + n, usd + n * px, max(last, val(t, "transactionDate")[:10])
             # each way of holding (own name, trust...) has its own running balance; the last line of each is current
@@ -198,7 +203,9 @@ def parse_form4(text):
                     "who": val(owners[0], "reportingOwnerId/rptOwnerName") if owners else "",
                     "role": role(owners), "buy": buy, "t": last, "sh": round(shares), "px": round(usd / shares, 4),
                     "usd": round(usd), "chg": round(shares / before * 100, 1) if before > 0 else None,
-                    "plan": yes(root, "aff10b5One"), "deal": buy and bool(OFFERING.search(notes))})
+                    "plan": yes(root, "aff10b5One"), "deal": bool(OFFERING.search(notes))})
+    if len(out) == 2 and out[0]["sh"] == out[1]["sh"] and out[0]["px"] == out[1]["px"]:
+        return []  # moved between the insider's own accounts
     return out
 
 

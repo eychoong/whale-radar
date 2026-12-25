@@ -41,9 +41,9 @@ function insiders() {
   const buy = way === "buy", rows = data.trades.filter(t => t.buy === buy && (!buy || t.usd >= SHOW_BUY)).slice(0, 80);
   $("clusters").replaceChildren(...(buy && data.clusters?.length ? [el("p", "sub", "两周内有 3 位以上高管或董事各自买入："),
     el("div", "chips", ...data.clusters.slice(0, 12).map(c => el("span", "chip", chart(c.sym), ` ${c.n} 人 ${usd(c.usd)}`)))] : []));
-  $("insiders").replaceChildren(...(rows.length ? rows.map(t => row(day(t.d), el("b", "", chart(t.sym)), ` ${ROLE[t.role]} ${t.who} `,
+  $("insiders").replaceChildren(...(rows.length ? rows.map(t => row(day(t.d), el("b", "", chart(t.sym)), ` ${ROLE[t.role]} ${t.who}${t.by.length > 1 ? ` 等 ${t.by.length} 方` : ""} `,
     el("span", buy ? "up" : "down", (buy ? "买入 " : "卖出 ") + usd(t.usd)), `，均价 ${px(t.px)}` + (t.chg == null ? "" : `，持股 ${t.chg > 999 ? "增到 10 倍以上" : (buy ? "+" : "−") + t.chg + "%"}`) + " ",
-    link("原文", t.url), t.plan ? el("span", "tag", "预定计划") : null, t.deal ? el("span", "tag", "增发或协议认购") : null, t.late ? el("span", "tag", "迟报 " + day(t.t)) : null)) : [none()]));
+    link("原文", t.url), t.plan ? el("span", "tag", "预定计划") : null, t.deal ? el("span", "tag", "发行或协议成交") : null, t.late ? el("span", "tag", "迟报 " + day(t.t)) : null)) : [none()]));
 }
 function stakes() {
   choices($("kinds"), [["new", "新举牌"], ["update", "增减更新"]], kind, k => { kind = k; stakes(); });

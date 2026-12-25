@@ -66,6 +66,22 @@ class Parsers(unittest.TestCase):
         self.assertEqual(f("Common Shares purchased under the Employee Stock Purchase Plan (ESPP)."), [])
         self.assertEqual(f("", sym="PMPEX"), [])  # mutual fund
 
+    def test_things_that_only_look_like_market_trades(self):
+        self.assertEqual(S.parse_form4(form4(tx("P", 500, 108, 900), tx("S", 500, 108, 400))), [])  # between own accounts
+        self.assertEqual(S.parse_form4(form4(tx("S", 2000, 56_340, 1))), [])  # total typed in as the price
+        self.assertEqual(S.parse_form4(form4(tx("P", 600, 5000, 1).replace("Common Stock", "Term Preferred Shares"))), [])
+        self.assertEqual(S.parse_form4(form4(tx("P", 100, 2, 1), note="in connection with a cashless exercise of vested stock options")), [])
+        self.assertEqual(S.parse_form4(form4(tx("P", 2, 800_000, 5), sym="BRK.A"))[0]["usd"], 1_600_000)
+        self.assertTrue(S.parse_form4(form4(tx("S", 9, 75, 0), note="closing under the Agreement and Plan of Merger"))[0]["deal"])
+
+    def test_threads_share_one_pace(self):
+        slept = []
+        api = S.Sec(agent="x", sleep=slept.append, clock=lambda: 0.0)
+        with unittest.mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: unittest.mock.MagicMock()):
+            for _ in range(3):
+                api.text("https://www.sec.gov/")
+        self.assertEqual([round(s * S.RATE) for s in slept], [0, 1, 2])
+
     def test_a_fund_on_the_board_is_a_fund(self):
         self.assertEqual(S.parse_form4(form4(tx("P", 1, 1, 1), who="ORBIMED ADVISORS LLC", title=""))[0]["role"], "FUND")
         self.assertEqual(S.parse_form4(form4(tx("P", 1, 1, 1), who="Bonita David P", title=""))[0]["role"], "DIRECTOR")
@@ -193,7 +209,7 @@ class Build(unittest.TestCase):
     def test_clusters_need_different_insiders_at_different_prices(self):
         for i, who in enumerate(("A", "B", "C")):
             self.api.add("20261222", "4", form4(tx("P", 1000, 20 + i, 1), who=who, title=""))
-            self.api.add("20261222", "4", form4(tx("P", 1000, 50, 1), who=who, title="", sym="DEAL", cik="77"))
+            self.api.add("20261222", "4", form4(tx("P", 1000 + i, 50, 1), who=who, title="", sym="DEAL", cik="77"))
             self.api.add("20261222", "4", form4(tx("P", 1000, 20 + i, 1), who="Same", title="", sym="ONE", cik="78"))
         d = self.go()
         self.assertEqual([(c["sym"], c["n"], c["usd"]) for c in d["clusters"]], [("ACME", 3, 63_000)])
@@ -204,10 +220,17 @@ class Build(unittest.TestCase):
             self.api.add("20261222", "4", form4(tx("P", 1000, 20, 1), who=who, fund=True))
         self.assertEqual(len(self.go()["trades"]), 1)
 
-    def test_equal_trades_by_two_directors_stay_two(self):
+    def test_shared_control_is_one_trade_under_an_insiders_name(self):
         for who, fund in (("Fund LP", True), ("Ann", False), ("Bob", False)):
             self.api.add("20261222", "4", form4(tx("P", 1000, 20, 1), who=who, title="", fund=fund))
-        self.assertEqual({t["who"] for t in self.go()["trades"]}, {"Ann", "Bob"})
+        t, = self.go()["trades"]
+        self.assertEqual((t["who"], t["by"], t["deal"]), ("Ann", ["Ann", "Bob", "Fund LP"], False))
+        self.assertEqual(self.go()["trades"], [t])  # the same after a second run
+
+    def test_insiders_on_both_sides_at_one_price_is_arranged(self):
+        self.api.add("20261222", "4", form4(tx("P", 50_000, 126, 1), who="Fund LP", title="", fund=True))
+        self.api.add("20261222", "4", form4(tx("S", 10_000, 126, 1), who="Boss"))
+        self.assertEqual([t["deal"] for t in self.go()["trades"]], [True, True])
 
     def test_old_trades_are_dropped_and_late_ones_marked(self):
         for i, day in enumerate(("2024-09-25", "2026-11-20", "2026-12-21")):

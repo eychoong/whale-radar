@@ -3,6 +3,7 @@
 The previous file is the only memory: each run reads the days it is missing, newest first, until its time is up.
 """
 import json, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from . import sec as S
 WINDOW_DAYS = 14
 BUY_MIN, SELL_MIN = 10_000, 1_000_000  # small buys are kept because several together are the signal
 STALE_DAYS, LATE_DAYS = 90, 10  # a trade reported this long after it happened is dropped / marked
+WORKERS = 4
 FORM4, FORM13D = {"4"}, {"SCHEDULE 13D", "SCHEDULE 13D/A"}
 
 
@@ -44,16 +46,24 @@ def read_day(sec, day, tickers, log):
     """(insider trades, stakes) filed on one day. Raises if too many filings could not be read."""
     items = [x for x in sec.day(day) if x["form"] in FORM4 | FORM13D]
     trades, stakes, failed = [], [], 0
-    for x in items:
+
+    def fetch(x):
         try:
-            text = sec.filing(x["path"])
+            return sec.filing(x["path"])
+        except S.Refused:
+            raise
+        except S.SecError:
+            return ""
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        texts = list(pool.map(fetch, items))
+    for x, text in zip(items, texts):
+        try:
             if x["form"] in FORM4:
                 trades += [{**t, "d": day, "late": age(t["t"], day) > LATE_DAYS, "url": S.page_of(x["path"])} for t in S.parse_form4(text)
                            if t["usd"] >= (BUY_MIN if t["buy"] else SELL_MIN) and age(t["t"], day) <= STALE_DAYS]
             elif s := S.parse_13d(text):
                 stakes.append({**s, "sym": tickers.get(s["cik"], ""), "d": day, "late": age(s["t"], day) > 30, "new": x["form"] == "SCHEDULE 13D", "url": S.page_of(x["path"])})
-        except S.Refused:
-            raise
         except S.SecError:
             failed += 1
     log(f"sec: {day}: {len(items)} filings, {len(trades)} trades, {len(stakes)} stakes, {failed} unreadable")
@@ -67,21 +77,21 @@ def insider(t):
 
 
 def tidy(trades):
-    """A fund's trade is often reported again by its manager or by the director it appointed: that is one trade.
-    Two insiders with equal trades are two. Three or more people buying on one day at one price took part in a share
-    sale by the company even if no footnote says so."""
-    rows, seen, same = [], set(), {}
+    """People who control a stake together each report the same trade: same day, shares and amount. That is one trade,
+    shown under an insider's name if there is one, with `n` people reporting it.
+
+    A trade is also marked as not made on the open market if three or more different amounts were bought on one day at
+    one price, or if insiders bought and sold at the same price that day: that is a share sale arranged by the company."""
+    rows, price = {}, {}
     for t in sorted(trades, key=lambda t: (not insider(t), t["d"], t["url"])):
-        k = (t["cik"], t["buy"], t["t"], t["sh"], t["usd"])
-        if insider(t) or k not in seen:
-            rows.append({**t})
-        seen.add(k)
-    for t in rows:
-        if t["buy"]:
-            same.setdefault((t["cik"], t["t"], t["px"]), []).append(t)
-    for t in rows:
-        t["deal"] = t["deal"] or t["buy"] and len(same[t["cik"], t["t"], t["px"]]) >= 3
-    return sorted(rows, key=lambda t: (t["d"], t["usd"]), reverse=True)
+        r = rows.setdefault((t["cik"], t["buy"], t["t"], t["sh"], t["usd"]), {**t, "by": []})
+        r["by"] = sorted({*r["by"], *t.get("by", []), t["who"]})
+    for t in rows.values():
+        price.setdefault((t["cik"], t["t"], t["px"]), []).append(t["buy"])
+    for t in rows.values():
+        ways = price[t["cik"], t["t"], t["px"]]
+        t["deal"] = t["deal"] or sum(ways) >= 3 or 0 < sum(ways) < len(ways)
+    return sorted(rows.values(), key=lambda t: (t["d"], t["usd"]), reverse=True)
 
 
 def clusters(trades):

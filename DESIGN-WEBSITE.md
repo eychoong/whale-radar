@@ -100,8 +100,8 @@ first, for up to 10 minutes. `scan.py` reads each account's `xyz` positions righ
 
 Traps handled, each with a test:
 1. **Most Form 4 lines are not opinions.** Grants, exercises, tax and gifts are dropped; only codes P and S count, and employee purchase plans are dropped by footnote.
-2. **One trade, several forms.** A fund's trade is repeated by its manager and by the director it appointed; it is counted once.
-3. **Buying in a share sale.** Footnotes such as "purchased in an underwritten public offering" mark it 增发或协议认购, and it does not count as several insiders buying. Reports of trades over 90 days old are dropped, over 10 days marked 迟报.
+2. **One trade, several forms.** People who control a stake together each report it; the same day, shares and amount is one trade.
+3. **Trades that were not made on the market.** Offerings, private placements and mergers, by footnote or because insiders bought and sold at one price that day, are marked 发行或协议成交 and do not count as several insiders buying. Transfers between someone's own accounts, preferred shares and totals typed into the price box are dropped, and so are trades over 90 days old.
 4. **13F values move with the price.** Changes are measured in shares, corrected for stock splits by a guess from price and share count.
 5. **13F options** are listed at the value of the underlying shares, so they are kept out of the total.
 6. **Some 13F filers still report thousands** instead of dollars. Shares that seem to cost cents give them away.
