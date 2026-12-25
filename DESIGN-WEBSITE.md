@@ -80,8 +80,33 @@ sub-exchanges are read, for the reasons in DESIGN.md.
 | Tab hidden | refreshing pauses, and resumes when it is opened again |
 
 ### Security
-No secrets exist anywhere, so none can leak. A content security policy limits the page to its own files and the
+The only secret is the contact sent to the SEC; it never reaches the page. A content security policy limits the page to its own files and the
 Hyperliquid API. All outside text is inserted as plain text. The site cannot trade.
+
+### US stocks
+A second page (`#us`) on the same site. Nobody can see a private brokerage account, so "whales" here means the people
+and funds the law makes report, plus stock contracts on Hyperliquid, where every position is public.
+
+| Source considered | Decision |
+|---|---|
+| Hyperliquid stock contracts (`xyz`) | **used**: free, no key, and the only one with live positions and liquidation prices |
+| SEC EDGAR: Form 4, 13D, 13F | **used**: free, official, may be republished; needs a contact in each request |
+| TradingView | **links only**: there is no data API, and its terms do not allow using its data in another product |
+| FINRA daily short volume | left out: free for non-commercial use, but republishing is unclear, and it mostly reflects market makers |
+| Paid feeds (options flow, dark pools) | left out: cost, and they may not be shown on a public page |
+
+`stocks.py` writes `data/stocks.json`, which is also its only memory: each run reads the filing days it lacks, newest
+first, for up to 10 minutes. `scan.py` reads each account's `xyz` positions right after its main ones.
+
+Traps handled, each with a test:
+1. **Most Form 4 lines are not opinions.** Grants, exercises, tax and gifts are dropped; only codes P and S count.
+2. **One trade, several forms.** A fund's trade is repeated by its manager; it is counted once.
+3. **Buying in a share sale.** Three or more people at one price on one day is marked 疑似认购增发, and does not count as several insiders buying.
+4. **13F values move with the price.** Changes are measured in shares, corrected for stock splits by a guess from price and share count.
+5. **13F options** are listed at the value of the underlying shares, so they are kept out of the total.
+6. **"Stocks" on Hyperliquid include Samsung and Tencent.** The listing named in each contract's description decides.
+
+If the SEC refuses or fails, the previous file is published again and the page shows its age. The rest of the site is not affected.
 
 ## 4. Scale and reliability
 
@@ -90,7 +115,7 @@ Hyperliquid API. All outside text is inserted as plain text. The site cannot tra
 | First load, 6 wallets | ~750 weight | 1,200 / min per visitor |
 | Steady state, 6 wallets | ~360 / min | same |
 | Visitors | static files only | GitHub Pages' soft 100 GB a month |
-| Hourly job | ~8 min × 24 a day | free for public repositories |
+| Hourly job | ~8 min × 24 a day, plus about 5 for stock contracts and up to 20 for filings | free for public repositories |
 
 More visitors cost nothing extra because each one uses their own rate limit. The watchlist is capped at 15.
 

@@ -1,4 +1,6 @@
-# Tests, scans the market, publishes site/ to GitHub Pages. No secrets are needed.
+# Tests, scans the market, reads SEC filings, publishes site/ to GitHub Pages.
+# The SEC refuses automated readers that give no contact, so the filings need the repository secret SEC_USER_AGENT
+# ("name email"). It is a secret, not a variable, because logs of a public repository are public.
 name: site
 on:
   schedule:
@@ -16,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Tests
@@ -28,9 +30,20 @@ jobs:
       - name: Previous scan, to keep its history
         env:
           SITE: ${{ steps.pages.outputs.base_url }}
-        run: curl -fsSL --retry 3 "$SITE/data/market.json" -o prev.json || echo "no previous scan"
+        run: |
+          curl -fsSL --retry 3 "$SITE/data/market.json" -o prev.json || echo "no previous scan"
+          curl -fsSL --retry 3 "$SITE/data/stocks.json" -o prev-stocks.json || echo "no previous filings"
       - name: Scan
         run: python3 -m whalemon export --prev prev.json --max-age-min 45
+      # A problem at the SEC must not stop the rest of the site; the previous filings are published again.
+      - name: US stock filings
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [ -f prev-stocks.json ]; then mkdir -p site/data && cp prev-stocks.json site/data/stocks.json; fi
+          python3 -m whalemon stocks --prev prev-stocks.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

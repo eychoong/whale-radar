@@ -1,6 +1,6 @@
 import argparse, threading, time, traceback
 
-from . import config, export, scan, server, view
+from . import config, export, scan, sec, server, stocks, view
 from .collector import Collector
 from .hl import Budget, Client
 from .store import Store
@@ -108,6 +108,11 @@ def main():
     e.add_argument("--max-age-min", type=float, default=0, help="reuse the previous scan if it is newer than this")
     e.add_argument("--limit", type=int)
     e.set_defaults(fn=lambda a: export.run(Client(), config.load(), a.out, a.prev, a.max_age_min, a.limit, log=log))
+    k = s.add_parser("stocks", help="read SEC filings and write the website's stocks.json")
+    k.add_argument("--out", default=str(config.ROOT / "site" / "data" / "stocks.json"))
+    k.add_argument("--prev", help="earlier stocks.json: only missing days are read")
+    k.add_argument("--budget-sec", type=float, default=600, help="start no further day after this long")
+    k.set_defaults(fn=lambda a: stocks.run(sec.Sec(), config.load(), a.out, a.prev, a.budget_sec, log=log))
     a = p.parse_args()
     try:
         a.fn(a)

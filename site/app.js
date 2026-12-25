@@ -1,82 +1,13 @@
 import {info, fills, ledger, dexes} from "./api.js";
 import {DAY, KIND, classifyTransfer, cleanWallets, coinText, describe, directionStats, moves, parseFill, parsePosition, parseRow,
-  sideText, usd, walletDistance} from "./logic.js";
+  usd, walletDistance} from "./logic.js";
+import {drawFilings, filingsStatus, readFilings} from "./stocks.js";
+import {$, button, choices, el, exposure, hm, line, link, liquidations, pct, px, side, signed, table} from "./ui.js";
 
 const FAST = 30e3, SLOW = 300e3, OVERLAP = 600e3, MAX_WALLETS = 15, NEAR = 10, WEEK = 7 * DAY;
-const $ = id => document.getElementById(id);
 const open = new Set(), data = new Map();   // address -> everything known about that wallet
-let market = null, wallets = [], dexList = null, dexAt = 0, pick = "BTC", lastRead = 0, failing = false, busy = false;
-
-/* ---------- small helpers ---------- */
-// Text always goes in as plain text: some of it is written by strangers.
-function el(tag, cls, ...kids) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  for (const k of kids) if (k != null) n.append(k);
-  return n;
-}
-const hm = t => new Date(t).toLocaleString("zh-CN", {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
-const px = v => v == null ? "—" : "$" + (v >= 1000 ? v.toLocaleString("en-US", {maximumFractionDigits: 0}) : v.toPrecision(4));
-const side = z => el("span", z > 0 ? "up" : "down", sideText(z));
-const signed = v => el("span", v >= 0 ? "up" : "down", usd(v));
-const pct = d => d == null ? "—" : d.toFixed(1) + "%";
-const short = a => a.slice(0, 6) + "…" + a.slice(-4);
-function link(a) {
-  const n = el("a", "", short(a));
-  n.href = "https://hypurrscan.io/address/" + a;
-  n.target = "_blank";
-  n.rel = "noopener noreferrer";
-  return n;
-}
-function button(text, cls, fn) {
-  const b = el("button", "btn " + cls, text);
-  b.type = "button";
-  b.onclick = fn;
-  return b;
-}
-function tip(n, text) {
-  const show = e => {
-    const t = $("tip");
-    t.textContent = typeof text === "function" ? text(e) : text;
-    t.style.display = "block";
-    t.style.left = Math.max(4, Math.min(e.clientX + 12, innerWidth - t.offsetWidth - 8)) + "px";
-    t.style.top = Math.max(4, e.clientY - t.offsetHeight - 10) + "px";
-  };
-  n.addEventListener("pointermove", show);
-  n.addEventListener("pointerdown", show);
-  n.addEventListener("pointerleave", () => { $("tip").style.display = "none"; });
-}
-function table(heads, rows) {
-  return el("table", "", el("thead", "", el("tr", "", ...heads.map(h => el("th", "", h)))),
-    el("tbody", "", ...rows.map(r => el("tr", "", ...r.map(c => el("td", "", c))))));
-}
-// One line with a zero baseline. Colour says whether it ends above or below zero; the label says it in words.
-function line(d, W, H, label) {
-  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
-  s.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  s.setAttribute("width", "100%");
-  if (d.length < 2) return s;
-  const v = d.map(p => p[1]), lo = Math.min(0, ...v), hi = Math.max(0, ...v), k = hi - lo || 1;
-  const t0 = d[0][0], t1 = d.at(-1)[0], last = v.at(-1);
-  const X = t => 2 + (t - t0) / (t1 - t0 || 1) * (W - 4), Y = y => H - 3 - (y - lo) / k * (H - 6);
-  const add = (name, a) => {
-    const e = document.createElementNS(ns, name);
-    for (const q in a) e.setAttribute(q, a[q]);
-    s.append(e);
-  };
-  add("line", {x1: 0, x2: W, y1: Y(0), y2: Y(0), stroke: "var(--line)", "stroke-width": 1});
-  add("polyline", {points: d.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" "), fill: "none",
-    stroke: lo === hi ? "var(--ink2)" : last >= 0 ? "var(--long)" : "var(--short)",
-    "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"});
-  s.setAttribute("role", "img");
-  s.setAttribute("aria-label", label + " " + usd(last));
-  tip(s, e => {
-    const b = s.getBoundingClientRect(), t = t0 + (e.clientX - b.left) / b.width * (t1 - t0);
-    const p = d.reduce((a, c) => Math.abs(c[0] - t) < Math.abs(a[0] - t) ? c : a);
-    return hm(p[0]) + "\n" + label + " " + usd(p[1]);
-  });
-  return s;
-}
+const account = a => link(a.slice(0, 6) + "…" + a.slice(-4), "https://hypurrscan.io/address/" + a);
+let market = null, wallets = [], dexList = null, dexAt = 0, pick = "BTC", stockPick = "", page = "", lastRead = 0, failing = false, busy = false;
 
 /* ---------- watchlist, kept in this browser ---------- */
 function loadWallets() {
@@ -156,7 +87,7 @@ function derive(w) {
   d.events.sort((x, y) => y.ts - x.ts);
 }
 async function refresh() {
-  if (busy || document.hidden || !wallets.length) return;
+  if (busy || document.hidden || page === "us" || !wallets.length) return;
   busy = true;
   try {
     if (!dexList || Date.now() - dexAt > 36e5) { dexList = await dexes(); dexAt = Date.now(); }
@@ -187,6 +118,12 @@ function render() {
 }
 function status() {
   const s = $("status"), late = lastRead && Date.now() - lastRead > 4 * FAST;
+  if (page === "us") {
+    const [text, bad] = filingsStatus();
+    s.textContent = text;
+    s.classList.toggle("late", bad);
+    return;
+  }
   s.textContent = failing ? "连不上 Hyperliquid，正在重试" + (lastRead ? `。下面是 ${hm(lastRead)} 的数据` : "，请检查网络")
     : !lastRead ? "正在读取…" : `${hm(lastRead)} 读到，每 30 秒更新` + (late ? "，数据已过时" : "");
   s.classList.toggle("late", failing || !!late);
@@ -214,7 +151,7 @@ function radar() {
 function detail(w, d) {
   const box = el("div", "more"), f = (k, v) => el("div", "", el("dt", "", k), el("dd", "", v)), days = t => ((Date.now() - t) / DAY).toFixed(1) + " 天";
   const gross = d.positions.reduce((a, p) => a + p.notional, 0), ready = !!d.slowAt, wait = "读取中";
-  box.append(el("dl", "", f("地址", link(w.address)), f("账户权益", !ready ? wait : isNaN(d.equity) ? "—" : usd(d.equity)),
+  box.append(el("dl", "", f("地址", account(w.address)), f("账户权益", !ready ? wait : isNaN(d.equity) ? "—" : usd(d.equity)),
     f("实际杠杆", ready && d.equity > 0 ? (gross / d.equity).toFixed(1) + " 倍" : "—"),
     f("主仓持有", !ready ? wait : d.since ? days(d.since) : d.sinceAtLeast ? "≥ " + days(d.sinceAtLeast) : "—"),
     f("7 天换方向", ready ? d.flips + " 次" : wait), f("累计转入", ready ? usd(d.in) : wait), f("累计转出", ready ? usd(d.out) : wait),
@@ -241,43 +178,54 @@ function feed() {
   $("feed").replaceChildren(...(all.length ? all.slice(0, 80).map(e => el("div", "e", el("time", "", hm(e.ts)), el("div", "", el("b", "", e.name), " " + describe(e))))
     : [el("div", "mut", left ? "读取中" : "近 7 天没有大动作")]));
 }
-function butterfly(box, rows) {
-  const max = Math.max(1, ...rows.flatMap(r => [r.l, r.s]));
-  const bar = v => { const b = el("div", "bar"); b.style.width = `calc((100% - 62px) * ${(v / max).toFixed(4)})`; return b; }, num = v => v ? usd(v) : "";
-  box.replaceChildren(el("div", "legend", el("span", "", el("i", "kl"), "多单"), el("span", "", el("i", "ks"), "空单")), ...rows.map(r => {
-    const n = el("div", "bf", el("div", "half l", num(r.l), bar(r.l)), el("div", "c", r.name), el("div", "half s", bar(r.s), num(r.s)));
-    tip(n, r.tip);
-    return n;
-  }));
-}
 function drawMarket() {
   const s = market?.scan;
   if (!s) return;
-  const late = Date.now() - s.ts > 3 * 36e5;
-  $("aggsub").textContent = `权益 ${usd(s.min_equity)} 以上的 ${s.accounts} 个账户，${s.holding} 个有仓位。${hm(s.ts)} 扫描，约每小时一次` + (late ? "，已过时" : "");
-  $("aggsub").classList.toggle("down", late);
-  butterfly($("agg"), Object.entries(s.agg).map(([c, v]) => ({name: coinText(c), l: v.long, s: v.short,
-    tip: `${coinText(c)}\n多 ${usd(v.long)}（${v.n_long} 人）\n空 ${usd(v.short)}（${v.n_short} 人）\n净 ${usd(v.long - v.short)}`})));
-  $("coins").replaceChildren(...Object.keys(s.liq).map(c => {
-    const b = el("button", "", c);
-    b.type = "button";
-    b.setAttribute("aria-pressed", c === pick);
-    b.onclick = () => { pick = c; drawMarket(); [...$("coins").children].find(x => x.textContent === c).focus(); };
-    return b;
-  }));
-  const L = s.liq[pick];
-  butterfly($("liq"), s.buckets.map((b, i) => {
-    const n = (i ? s.buckets[i - 1] : 0) + "–" + b + "%";
-    return {name: n, l: L.long[i], s: L.short[i], tip: `跌 ${n}：多单被强平 ${usd(L.long[i])}\n涨 ${n}：空单被强平 ${usd(L.short[i])}`};
-  }));
+  scanned($("aggsub"), s.ts, `权益 ${usd(s.min_equity)} 以上的 ${s.accounts} 个账户，${s.holding} 个有仓位。`);
+  exposure($("agg"), s.agg, coinText);
+  choices($("coins"), Object.keys(s.liq).map(c => [c, c]), pick, c => { pick = c; drawMarket(); });
+  liquidations($("liq"), s.liq[pick], s.buckets);
   const h = (market.history || []).map(x => [x.ts, (x[pick]?.[0] || 0) - (x[pick]?.[1] || 0)]), net = h.at(-1)?.[1] ?? 0;
   $("net").replaceChildren(el("span", "", `${pick} 大户合计 `, el("b", net >= 0 ? "up" : "down", net >= 0 ? "净多 " : "净空 ", usd(Math.abs(net)))),
     h.length >= 6 ? line(h, 440, 70, "净仓位") : el("div", "sub", "净仓位的变化曲线会在扫描几次以后出现"));
-  $("board").replaceChildren(table(["账户", "最大仓位", "大小", "离强平", "浮动盈亏", "30 天盈亏", "持仓数", "类型"], s.top.map(r => {
-    const m = r.main, a = el("span", "", link(r.address)), on = wallets.some(w => w.address === r.address);
+  board($("board"), s.top, coinText);
+  drawStockContracts(s);
+}
+function scanned(box, ts, text) {
+  const late = Date.now() - ts > 3 * 36e5;
+  box.textContent = `${text}${hm(ts)} 扫描，约每小时一次` + (late ? "，已过时" : "");
+  box.classList.toggle("down", late);
+}
+function drawStockContracts(s) {
+  const u = s.stocks, name = c => c.split(":").pop();
+  if (!u || !u.holding) { $("usaggsub").textContent = u ? "这次扫描里没有大户持有美股合约" : "下一次全网扫描后出现"; return; }
+  scanned($("usaggsub"), u.ts, `权益 ${usd(s.min_equity)} 以上的账户里，${u.holding} 个有美股合约。`);
+  exposure($("usagg"), u.agg, name);
+  const coins = Object.keys(u.liq);
+  if (!coins.includes(stockPick)) stockPick = coins[0];
+  choices($("uscoins"), coins.map(c => [c, name(c)]), stockPick, c => { stockPick = c; drawStockContracts(s); });
+  liquidations($("usliq"), u.liq[stockPick], s.buckets);
+  board($("usboard"), u.top, name);
+}
+function board(box, top, name) {
+  box.replaceChildren(table(["账户", "最大仓位", "大小", "离强平", "浮动盈亏", "30 天盈亏", "持仓数", "类型"], top.map(r => {
+    const m = r.main, a = el("span", "", account(r.address)), on = wallets.some(w => w.address === r.address);
     a.append(on ? el("span", "tag", "已盯") : button("盯", "small", () => { const e = watch(r.address, ""); e ? alert(e) : drawMarket(); }));
-    return [a, el("span", "", side(m.szi), " " + coinText(m.coin)), usd(m.notional), pct(m.dist), signed(m.upnl), signed(r.pnl30), String(r.n_pos), r.label];
+    return [a, el("span", "", side(m.szi), " " + name(m.coin)), usd(m.notional), pct(m.dist), signed(m.upnl), signed(r.pnl30), String(r.n_pos), r.label];
   })));
+}
+
+/* ---------- pages ---------- */
+async function show(next) {
+  page = next;
+  $("crypto").hidden = page === "us";
+  $("us").hidden = page !== "us";
+  choices($("pages"), [["", "加密货币"], ["us", "美股"]], page, k => { history.replaceState(null, "", k ? "#" + k : location.pathname + location.search); show(k); });
+  status();
+  if (page !== "us") return void refresh();
+  await readFilings();
+  drawFilings();
+  status();
 }
 
 /* ---------- start ---------- */
@@ -289,10 +237,11 @@ $("dlg").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.ta
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(refresh, FAST);
 setInterval(status, 15e3);
-setInterval(async () => { if (!document.hidden) { await readMarket(); drawMarket(); } }, 6e5);
+setInterval(async () => { if (!document.hidden) { await readMarket(); drawMarket(); if (page === "us") show(page); } }, 6e5);
+addEventListener("hashchange", () => show(location.hash === "#us" ? "us" : ""));
 await readMarket();
 wallets = loadWallets();
 drawMarket();
 render();
-if (!wallets.length) { $("status").textContent = "读不到默认名单，请点「添加」输入地址"; $("status").classList.add("late"); }
-refresh();
+show(location.hash === "#us" ? "us" : "");
+if (!wallets.length && !page) { $("status").textContent = "读不到默认名单，请点「添加」输入地址"; $("status").classList.add("late"); }

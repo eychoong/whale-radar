@@ -1,5 +1,5 @@
 data/
 __pycache__/
 .pytest_cache/
-site/data/market.json
+site/data/
 .DS_Store

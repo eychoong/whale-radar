@@ -101,13 +101,16 @@ def run(client, cfg, out, prev=None, max_age_min=0, limit=None, log=print):
     if old.get("scan") and now - old["generated"] < max_age_min * 60_000:
         log("previous scan is recent enough, reusing it")
     else:
+        before = (old.get("scan") or {}).get("stocks") or {}
         held, recent = wallet_history(client, cfg["wallets"], old.get("held", {}), log)
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "scan.db")
-            s = scan.run(client, store, cfg["scan_min_equity_usd"], limit, log=log)
+            s = scan.run(client, store, cfg["scan_min_equity_usd"], limit, log=log, stock_dexes=cfg.get("stock_dexes", ()),
+                         us_known=before.get("us", ()))
             store.db.close()
         if s["accounts"] < 100 and not limit or s["failed"] > 0.05 * max(1, s["accounts"]):
             raise SystemExit(f"scan too incomplete to publish: {s['accounts']} read, {s['failed']} failed")
+        s["stocks"] = s["stocks"] or before or None  # it carries its own time
         data.update(generated=s["ts"], held=held, fills=recent, scan=s, history=add_history(old.get("history", []), s, now))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
