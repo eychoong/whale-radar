@@ -1,9 +1,9 @@
 """SEC EDGAR client and filing parsers. Free, no key, read-only. The parsers are pure, so they are easy to test."""
-import json, os, re, time, urllib.error, urllib.request
+import json, os, re, statistics, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 FILES, DATA = "https://www.sec.gov/Archives", "https://data.sec.gov"
-RATE = 6  # requests per second; the SEC allows 10
+RATE = 8  # requests per second; the SEC allows 10
 # The SEC refuses automated readers that do not say who they are: "name email". Never put it in the code, which is public.
 AGENT = os.environ.get("SEC_USER_AGENT", "")
 
@@ -59,6 +59,13 @@ class Sec:
 
     def filing(self, path):
         return self.text(f"{FILES}/{path}")
+
+    def tickers(self):
+        """Company number -> main ticker."""
+        out = {}
+        for r in self.json("https://www.sec.gov/files/company_tickers.json").values():
+            out.setdefault(str(r["cik_str"]), r["ticker"])
+        return out
 
     def recent(self, cik):
         """One filer's name and its recent filings, newest first."""
@@ -128,8 +135,16 @@ MAX_USD = 50e9  # a "price" that is really the total makes absurd amounts
 NO_SYMBOL = {"", "NONE", "N/A", "NA", "NULL"}
 
 
+ENTITY = re.compile(r"\b(LLC|L\.?L\.?C|LP|L\.P|LLP|INC|CORP|CORPORATION|LTD|LIMITED|PLC|TRUST|FUNDS?|PARTNERS|HOLDINGS?|ADVISORS|MANAGEMENT|CAPITAL|"
+                    r"GROUP|FOUNDATION|INVESTMENTS?|VENTURES)\b", re.I)
+# How the filer's own footnotes describe purchases that were not made on the open market.
+OFFERING = re.compile(r"public offering|private placement|registered direct|securities purchase agreement|subscription agreement|"
+                      r"rights offering|directed share", re.I)
+COMPANY_PLAN = re.compile(r"stock purchase plan|\bESPP\b|obligations pursuant to awards", re.I)
+
+
 def role(owners):
-    """The most telling role among the people on one form."""
+    """The most telling role among the people on one form. A fund with a board seat is a fund, not a director."""
     rel = [o.find("reportingOwnerRelationship") for o in owners]
     titles = [val(r, "officerTitle") for r in rel if yes(r, "isOfficer")]
     text = " ".join(titles).upper()
@@ -138,6 +153,8 @@ def role(owners):
             return key
     if titles:
         return "OFFICER"
+    if owners and ENTITY.search(val(owners[0], "reportingOwnerId/rptOwnerName")):
+        return "FUND"
     if any(yes(r, "isDirector") for r in rel):
         return "DIRECTOR"
     return "OWNER10" if any(yes(r, "isTenPercentOwner") for r in rel) else "OTHER"
@@ -155,6 +172,9 @@ def parse_form4(text):
     if val(root, "documentType") != "4" or sym in NO_SYMBOL:
         return []
     sym = re.split(r"[,;/ ]", sym)[0]
+    if re.fullmatch(r"[A-Z]{4}X", sym):  # an open-end mutual fund: it has no market price to have an opinion on
+        return []
+    notes = " ".join(t for n in root.iter("footnote") for t in n.itertext())
     owners, out = root.findall("reportingOwner"), []
     rows = root.findall("nonDerivativeTable/nonDerivativeTransaction")
     for code, buy in (("P", True), ("S", False)):
@@ -170,7 +190,7 @@ def parse_form4(text):
             # each way of holding (own name, trust...) has its own running balance; the last line of each is current
             held[val(t, "securityTitle"), val(t, "ownershipNature/directOrIndirectOwnership"),
                  val(t, "ownershipNature/natureOfOwnership")] = num(t, "postTransactionAmounts/sharesOwnedFollowingTransaction")
-        if usd <= 0:
+        if usd <= 0 or buy and COMPANY_PLAN.search(notes):
             continue
         left = sum(held.values())
         before = left - shares if buy else left + shares
@@ -178,7 +198,7 @@ def parse_form4(text):
                     "who": val(owners[0], "reportingOwnerId/rptOwnerName") if owners else "",
                     "role": role(owners), "buy": buy, "t": last, "sh": round(shares), "px": round(usd / shares, 4),
                     "usd": round(usd), "chg": round(shares / before * 100, 1) if before > 0 else None,
-                    "plan": yes(root, "aff10b5One")})
+                    "plan": yes(root, "aff10b5One"), "deal": buy and bool(OFFERING.search(notes))})
     return out
 
 
@@ -214,14 +234,20 @@ def parse_13d(text):
 # ---------- Form 13F: quarter-end holdings of large managers ----------
 def parse_13f(text):
     """(kind of filing, holdings). Options are kept apart: their value is the underlying shares, not money invested."""
-    kind, held = "", {}
+    kind, held, prices = "", {}, []
     for d in documents(text):
         kind = kind or first(d, "amendmentType").upper()
         for r in d.iter("infoTable"):
             key = f"{val(r, 'cusip').upper()}|{val(r, 'putCall').upper()}"
-            h = held.setdefault(key, {"co": val(r, "nameOfIssuer"), "opt": val(r, "putCall").upper(), "sh": 0.0, "usd": 0.0})
+            h = held.setdefault(key, {"co": val(r, "nameOfIssuer"), "cls": val(r, "titleOfClass"), "opt": val(r, "putCall").upper(), "sh": 0.0, "usd": 0.0})
             h["sh"] += num(r, "shrsOrPrnAmt/sshPrnamt")
             h["usd"] += num(r, "value")
+            if val(r, "shrsOrPrnAmt/sshPrnamtType").upper() != "PRN" and num(r, "shrsOrPrnAmt/sshPrnamt"):
+                prices.append(num(r, "value") / num(r, "shrsOrPrnAmt/sshPrnamt"))
+    # Values have been in dollars since 2023, but some managers still report thousands. Shares then seem to cost cents.
+    if prices and statistics.median(prices) < 1:
+        for h in held.values():
+            h["usd"] *= 1000
     return kind, held
 
 
@@ -257,7 +283,7 @@ def compare(old, new):
         px = ref["usd"] / ref["sh"] if ref["sh"] else 0
         if a and b and abs(now / before - 1) < 0.01:
             continue
-        out.append({"co": ref["co"], "opt": ref["opt"], "kind": "NEW" if not a else "EXIT" if not b else "ADD" if now > before else "CUT",
-                    "chg": round((now / before - 1) * 100) if a and b else None,
+        out.append({"co": ref["co"], "cls": ref["cls"], "opt": ref["opt"], "kind": "NEW" if not a else "EXIT" if not b else "ADD" if now > before else "CUT",
+                    "chg": max(-99, round((now / before - 1) * 100)) if a and b else None,
                     "usd": round((now - before) * px), "now": round(b["usd"]) if b else 0})
     return sorted(out, key=lambda m: -abs(m["usd"]))

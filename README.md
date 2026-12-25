@@ -50,6 +50,9 @@ runs fill in two weeks of filings, newest day first.
 
 To try it on your Mac: `SEC_USER_AGENT="Your Name you@example.com" python3 -m whalemon stocks`
 
+A fund marked 没有新申报 has missed a quarter, usually because it now reports under another SEC number. Look it up on
+[EDGAR](https://www.sec.gov/edgar/searchedgar/companysearch) and change its `cik` in `config.json`.
+
 Clicking a ticker opens it in your own TradingView. The site takes no data from TradingView.
 
 ## Local monitor

@@ -10,6 +10,7 @@ from . import sec as S
 
 WINDOW_DAYS = 14
 BUY_MIN, SELL_MIN = 10_000, 1_000_000  # small buys are kept because several together are the signal
+STALE_DAYS, LATE_DAYS = 90, 10  # a trade reported this long after it happened is dropped / marked
 FORM4, FORM13D = {"4"}, {"SCHEDULE 13D", "SCHEDULE 13D/A"}
 
 
@@ -29,7 +30,17 @@ def wanted_days(sec, now, first):
     return sorted((d for d in out if first.strftime("%Y%m%d") <= d <= settled), reverse=True)
 
 
-def read_day(sec, day, log):
+def age(event, day):
+    """Days between an event (2026-12-21 or 12/21/2026) and the day it was filed."""
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return (datetime.strptime(day, "%Y%m%d") - datetime.strptime(event, fmt)).days
+        except ValueError:
+            pass
+    return 0
+
+
+def read_day(sec, day, tickers, log):
     """(insider trades, stakes) filed on one day. Raises if too many filings could not be read."""
     items = [x for x in sec.day(day) if x["form"] in FORM4 | FORM13D]
     trades, stakes, failed = [], [], 0
@@ -37,10 +48,10 @@ def read_day(sec, day, log):
         try:
             text = sec.filing(x["path"])
             if x["form"] in FORM4:
-                trades += [{**t, "d": day, "url": S.page_of(x["path"])} for t in S.parse_form4(text)
-                           if t["usd"] >= (BUY_MIN if t["buy"] else SELL_MIN)]
+                trades += [{**t, "d": day, "late": age(t["t"], day) > LATE_DAYS, "url": S.page_of(x["path"])} for t in S.parse_form4(text)
+                           if t["usd"] >= (BUY_MIN if t["buy"] else SELL_MIN) and age(t["t"], day) <= STALE_DAYS]
             elif s := S.parse_13d(text):
-                stakes.append({**s, "d": day, "new": x["form"] == "SCHEDULE 13D", "url": S.page_of(x["path"])})
+                stakes.append({**s, "sym": tickers.get(s["cik"], ""), "d": day, "late": age(s["t"], day) > 30, "new": x["form"] == "SCHEDULE 13D", "url": S.page_of(x["path"])})
         except S.Refused:
             raise
         except S.SecError:
@@ -52,13 +63,13 @@ def read_day(sec, day, log):
 
 
 def insider(t):
-    return t["role"] not in ("OWNER10", "OTHER")
+    return t["role"] not in ("FUND", "OWNER10", "OTHER")
 
 
 def tidy(trades):
     """A fund's trade is often reported again by its manager or by the director it appointed: that is one trade.
-    Two insiders with equal trades are two. Purchases that look like a share sale by the company (three or more
-    people, same day, same price) are marked: they are not open-market conviction."""
+    Two insiders with equal trades are two. Three or more people buying on one day at one price took part in a share
+    sale by the company even if no footnote says so."""
     rows, seen, same = [], set(), {}
     for t in sorted(trades, key=lambda t: (not insider(t), t["d"], t["url"])):
         k = (t["cik"], t["buy"], t["t"], t["sh"], t["usd"])
@@ -69,7 +80,7 @@ def tidy(trades):
         if t["buy"]:
             same.setdefault((t["cik"], t["t"], t["px"]), []).append(t)
     for t in rows:
-        t["deal"] = t["buy"] and len(same[t["cik"], t["t"], t["px"]]) >= 3
+        t["deal"] = t["deal"] or t["buy"] and len(same[t["cik"], t["t"], t["px"]]) >= 3
     return sorted(rows, key=lambda t: (t["d"], t["usd"]), reverse=True)
 
 
@@ -77,7 +88,7 @@ def clusters(trades):
     """Companies where three or more officers or directors each bought in the window."""
     by = {}
     for t in trades:
-        if t["buy"] and not t["deal"] and insider(t):
+        if t["buy"] and not t["deal"] and not t["late"] and insider(t):
             by.setdefault(t["cik"], []).append(t)
     out = [{"sym": ts[0]["sym"], "co": ts[0]["co"], "n": len({t["who"] for t in ts}), "usd": sum(t["usd"] for t in ts),
             "from": min(t["t"] for t in ts), "to": max(t["t"] for t in ts)} for ts in by.values()]
@@ -116,12 +127,17 @@ def read_fund(sec, fund, old):
     was = holdings(sec, fund["cik"], by[prev_q]) if prev_q else None
     total = sum(h["usd"] for h in new.values() if not h["opt"])
     top = sorted(new.values(), key=lambda h: -h["usd"])[:12]
+    moves = S.compare(was, new)[:15] if was else None
+    classes = {}
+    for h in [*new.values(), *(was or {}).values()]:
+        classes.setdefault(h["co"], set()).add(h["cls"])
+    title = lambda h: f"{h['co']} {h['cls']}" if len(classes[h["co"]]) > 1 else h["co"]  # Alphabet has two kinds of shares
     latest = max(by[now_q], key=lambda f: f["filingDate"])
     return {"name": fund["name"], "cik": fund["cik"], "co": co, "period": now_q, "filed": latest["filingDate"], "acc": acc,
             "url": S.page_of(S.path_of(fund["cik"], latest["accessionNumber"])), "total": round(total),
             "n": sum(1 for h in new.values() if not h["opt"]),
-            "top": [{"co": h["co"], "opt": h["opt"], "usd": round(h["usd"])} for h in top],
-            "moves": S.compare(was, new)[:15] if was else None}
+            "top": [{"co": title(h), "opt": h["opt"], "usd": round(h["usd"])} for h in top],
+            "moves": moves and [{**{k: v for k, v in m.items() if k != "cls"}, "co": title(m)} for m in moves]}
 
 
 def run(sec, cfg, out, prev=None, budget_sec=600, log=print, now=None, clock=time.monotonic):
@@ -146,6 +162,7 @@ def run(sec, cfg, out, prev=None, budget_sec=600, log=print, now=None, clock=tim
         data["funds"] = funds
         first = now - timedelta(days=WINDOW_DAYS)
         want = wanted_days(sec, now, first)
+        tickers = sec.tickers() if set(want) - set(data["days"]) else {}
         done = [d for d in data["days"] if d >= first.strftime("%Y%m%d")]
         trades = [t for t in data["trades"] if t["d"] in done]
         stakes = [s for s in data["stakes"] if s["d"] in done]
@@ -156,7 +173,7 @@ def run(sec, cfg, out, prev=None, budget_sec=600, log=print, now=None, clock=tim
                 log("sec: time is up, the next run continues with older days")
                 break
             try:
-                t, s = read_day(sec, day, log)
+                t, s = read_day(sec, day, tickers, log)
             except S.Refused:
                 raise
             except S.SecError as e:

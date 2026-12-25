@@ -21,7 +21,7 @@ def tx(code, sh, px, after, day="2026-12-21", own="D"):
 <ownershipNature><directOrIndirectOwnership><value>{own}</value></directOrIndirectOwnership></ownershipNature></nonDerivativeTransaction>"""
 
 
-def form4(*txs, sym="ACME", who="Doe Jane", title="Chief Executive Officer", plan=0, cik="0000000099", kind="4", fund=False):
+def form4(*txs, sym="ACME", who="Doe Jane", title="Chief Executive Officer", plan=0, cik="0000000099", kind="4", fund=False, note=""):
     rel = f"<isOfficer>1</isOfficer><officerTitle>{title}</officerTitle>" if title else "<isDirector>true</isDirector>"
     rel = "<isTenPercentOwner>1</isTenPercentOwner>" if fund else rel
     return f"""<SEC-DOCUMENT><TYPE>4<TEXT><XML>
@@ -29,7 +29,7 @@ def form4(*txs, sym="ACME", who="Doe Jane", title="Chief Executive Officer", pla
 <ownershipDocument><documentType>{kind}</documentType><issuer><issuerCik>{cik}</issuerCik><issuerName>Acme &amp; Co</issuerName>
 <issuerTradingSymbol>{sym}</issuerTradingSymbol></issuer><reportingOwner><reportingOwnerId><rptOwnerCik>1</rptOwnerCik>
 <rptOwnerName>{who}</rptOwnerName></reportingOwnerId><reportingOwnerRelationship>{rel}</reportingOwnerRelationship></reportingOwner>
-<aff10b5One>{plan}</aff10b5One><nonDerivativeTable>{''.join(txs)}</nonDerivativeTable></ownershipDocument>
+<aff10b5One>{plan}</aff10b5One><nonDerivativeTable>{''.join(txs)}</nonDerivativeTable><footnotes><footnote id="F1">{note}</footnote></footnotes></ownershipDocument>
 </XML></TEXT></SEC-DOCUMENT>"""
 
 
@@ -59,6 +59,17 @@ class Parsers(unittest.TestCase):
         with self.assertRaises(S.SecError):
             S.parse_form4("<html>busy</html>")
 
+    def test_footnotes_tell_how_shares_were_bought(self):
+        f = lambda note, **k: S.parse_form4(form4(tx("P", 100, 10, 1100), note=note, **k))
+        self.assertTrue(f("These securities were purchased in an underwritten public offering.")[0]["deal"])
+        self.assertFalse(f("Weighted average price.")[0]["deal"])
+        self.assertEqual(f("Common Shares purchased under the Employee Stock Purchase Plan (ESPP)."), [])
+        self.assertEqual(f("", sym="PMPEX"), [])  # mutual fund
+
+    def test_a_fund_on_the_board_is_a_fund(self):
+        self.assertEqual(S.parse_form4(form4(tx("P", 1, 1, 1), who="ORBIMED ADVISORS LLC", title=""))[0]["role"], "FUND")
+        self.assertEqual(S.parse_form4(form4(tx("P", 1, 1, 1), who="Bonita David P", title=""))[0]["role"], "DIRECTOR")
+
     def test_index_lists_a_filing_once(self):
         text = ("Description: Master Index\nCIK|Company Name|Form Type|Date Filed|File Name\n-----\n"
                 "9|ACME|4|20261222|edgar/data/9/0001-26-000001.txt\n1|Doe Jane|4|20261222|edgar/data/1/0001-26-000001.txt\n"
@@ -86,8 +97,12 @@ class Parsers(unittest.TestCase):
         _, h = S.parse_13f(form13f(("AAA", 10, 100, ""), ("AAA", 5, 50, ""), ("AAA", 7, 70, "Put")))
         self.assertEqual({k: v["sh"] for k, v in h.items()}, {"AAA|": 15, "AAA|PUT": 7})
 
+    def test_13f_reported_in_thousands_is_corrected(self):
+        _, h = S.parse_13f(form13f(("AAA", 1000, 413, ""), ("BBB", 1000, 40, ""), ("CCC", 10, 9, "")))
+        self.assertEqual([v["usd"] for v in h.values()], [413_000, 40_000, 9_000])
+
     def test_quarter_changes_follow_shares_not_value(self):
-        h = lambda **k: {c: {"co": c, "opt": "", "sh": s, "usd": u} for c, (s, u) in k.items()}
+        h = lambda **k: {c: {"co": c, "cls": "", "opt": "", "sh": s, "usd": u} for c, (s, u) in k.items()}
         old = h(PRICE=(100, 1000), ADD=(100, 1000), CUT=(100, 1000), EXIT=(100, 1000), SPLIT=(100, 10_000), BOTH=(100, 10_000))
         new = h(PRICE=(100, 2000), ADD=(150, 1500), CUT=(40, 400), NEW=(10, 100), SPLIT=(1000, 11_000), BOTH=(600, 6_000))
         got = {m["co"]: (m["kind"], m["chg"]) for m in S.compare(old, new)}
@@ -110,6 +125,9 @@ class FakeSec:
         path = f"edgar/data/9/0001-26-{len(self.files):06d}.txt"
         self.files[path] = text
         self.index.setdefault(day, []).append({"form": form, "path": path})
+
+    def tickers(self):
+        return {"99": "ACME"}
 
     def days(self, y, q):
         return sorted(self.index)
@@ -190,6 +208,11 @@ class Build(unittest.TestCase):
         for who, fund in (("Fund LP", True), ("Ann", False), ("Bob", False)):
             self.api.add("20261222", "4", form4(tx("P", 1000, 20, 1), who=who, title="", fund=fund))
         self.assertEqual({t["who"] for t in self.go()["trades"]}, {"Ann", "Bob"})
+
+    def test_old_trades_are_dropped_and_late_ones_marked(self):
+        for i, day in enumerate(("2024-09-25", "2026-11-20", "2026-12-21")):
+            self.api.add("20261222", "4", form4(tx("P", 1000, 20 + i, 1, day=day)))
+        self.assertEqual({t["t"]: t["late"] for t in self.go()["trades"]}, {"2026-11-20": True, "2026-12-21": False})
 
     def test_fund_changes_and_reuse(self):
         f = lambda acc, form, filed, period: {"accessionNumber": acc, "form": form, "filingDate": filed, "reportDate": period}
