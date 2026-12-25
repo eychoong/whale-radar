@@ -3,7 +3,7 @@ import json, os, re, statistics, threading, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 FILES, DATA = "https://www.sec.gov/Archives", "https://data.sec.gov"
-RATE = 8  # requests per second; the SEC allows 10
+RATE = 5  # requests per second. The SEC states a limit of 10, but answered 429 after ten minutes at 8
 # The SEC refuses automated readers that do not say who they are: "name email". Never put it in the code, which is public.
 AGENT = os.environ.get("SEC_USER_AGENT", "")
 

@@ -5,6 +5,7 @@ import {$, choices, el, hm, link, px, table} from "./ui.js";
 const ROLE = {CEO: "CEO", CFO: "CFO", OFFICER: "高管", DIRECTOR: "董事", OWNER10: "10% 大股东", FUND: "机构股东", OTHER: "其他"};
 const MOVE = {NEW: "新买入", ADD: "加仓", CUT: "减仓", EXIT: "清仓"};
 const OPTION = {PUT: "看跌期权", CALL: "看涨期权"};
+const ROWS = 100; // the largest ones, so a big trade is not pushed out by many small newer ones
 const SHOW_BUY = 1e5; // smaller purchases only count towards "several insiders buying"
 const open = new Set();
 let data = null, failed = false, way = "buy", kind = "new";
@@ -38,7 +39,8 @@ export function drawFilings() {
 }
 function insiders() {
   choices($("ways"), [["buy", "买入"], ["sell", "卖出"]], way, k => { way = k; insiders(); });
-  const buy = way === "buy", rows = data.trades.filter(t => t.buy === buy && (!buy || t.usd >= SHOW_BUY)).slice(0, 80);
+  const buy = way === "buy", rows = data.trades.filter(t => t.buy === buy && (!buy || t.usd >= SHOW_BUY))
+    .sort((a, b) => b.usd - a.usd).slice(0, ROWS).sort((a, b) => b.d.localeCompare(a.d) || b.usd - a.usd);
   $("clusters").replaceChildren(...(buy && data.clusters?.length ? [el("p", "sub", "两周内有 3 位以上高管或董事各自买入："),
     el("div", "chips", ...data.clusters.slice(0, 12).map(c => el("span", "chip", chart(c.sym), ` ${c.n} 人 ${usd(c.usd)}`)))] : []));
   $("insiders").replaceChildren(...(rows.length ? rows.map(t => row(day(t.d), el("b", "", chart(t.sym)), ` ${ROLE[t.role]} ${t.who}${t.by.length > 1 ? ` 等 ${t.by.length} 方` : ""} `,
@@ -71,7 +73,7 @@ function fund(f) {
   const box = el("div", "more");
   box.append(el("p", "sub", `${f.co}，${f.filed} 申报。总额不含期权。`, link("原文", f.url)));
   if (f.moves) box.append(el("div", "scroll", table(["这个季度的变动", "动作", "股数变化", "约合"], f.moves.map(m =>
-    [holding(m), el("span", m.kind === "NEW" || m.kind === "ADD" ? "up" : "down", MOVE[m.kind]), m.chg == null ? "—" : (m.chg > 0 ? "+" : "") + m.chg + "%", usd(Math.abs(m.usd))]))));
+    [holding(m), el("span", m.opt ? "" : m.kind === "NEW" || m.kind === "ADD" ? "up" : "down", MOVE[m.kind]), m.chg == null ? "—" : (m.chg > 0 ? "+" : "") + m.chg + "%", usd(Math.abs(m.usd))]))));
   box.append(el("div", "scroll", table(["最大持仓", "市值", "占比"], f.top.map(h => [holding(h), usd(h.usd), h.opt ? "—" : (h.usd / f.total * 100).toFixed(1) + "%"]))));
   return box;
 }

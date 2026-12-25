@@ -12,7 +12,7 @@ from . import sec as S
 WINDOW_DAYS = 14
 BUY_MIN, SELL_MIN = 10_000, 1_000_000  # small buys are kept because several together are the signal
 STALE_DAYS, LATE_DAYS = 90, 10  # a trade reported this long after it happened is dropped / marked
-WORKERS = 4
+WORKERS = 3
 FORM4, FORM13D = {"4"}, {"SCHEDULE 13D", "SCHEDULE 13D/A"}
 
 
