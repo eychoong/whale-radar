@@ -1,0 +1,21 @@
+# Backup for the clock in hourly.yml, on GitHub's own irregular schedule: starts a scan if the last one began over 75
+# minutes ago, and the scan starts the clock again. It has its own file because GitHub switches a scheduled workflow
+# off after 60 days without a commit, and the scan must not be switched off with it.
+name: backup
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+permissions:
+  actions: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api=repos/$GITHUB_REPOSITORY/actions/workflows/site.yml
+          age=$(gh api "$api/runs?per_page=1" --jq '(now - (.workflow_runs[0].created_at | fromdate)) / 60 | floor')
+          echo "last scan began $age minutes ago"
+          [ "$age" -le 75 ] || gh api -X POST "$api/dispatches" -f ref="$GITHUB_REF_NAME"

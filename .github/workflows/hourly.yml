@@ -1,0 +1,45 @@
+# The clock. GitHub's own schedule started the hourly scan only every 4 to 8 hours, so this workflow keeps time itself:
+# it waits in the environment "hourly", which uses no runner, then starts its next round and a scan.
+# The wait is set once by hand: Settings → Environments → hourly → Wait timer → 59.
+name: hourly
+on:
+  workflow_dispatch:
+  push: # trial on this branch, removed before publishing
+    branches: [claude/funny-planck-5wuene]
+permissions:
+  actions: write
+concurrency:
+  group: hourly # a second round started by mistake waits behind the first and is then replaced
+jobs:
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: hourly
+      deployment: false
+    steps:
+      - if: github.event_name == 'push' # trial: may this workflow start a scan?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site.yml/dispatches" -f ref=main && echo "scan started"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api=repos/$GITHUB_REPOSITORY/actions/workflows
+          # Without the wait timer this would restart itself all day long, so one of the last three rounds must have waited.
+          longest=$(gh api "$api/hourly.yml/runs?per_page=3" --jq '[.workflow_runs[] | (if .status == "completed" then (.updated_at | fromdate) else now end) - (.created_at | fromdate)] | max / 60 | floor')
+          if [ "$longest" -lt 20 ]; then
+            echo "::warning::The clock stops here because nothing made it wait. Set the wait timer: Settings, Environments, hourly."
+            exit
+          fi
+          start() {
+            for pause in 10 30 90 270 0; do
+              gh api -X POST "$api/$1/dispatches" -f ref="$GITHUB_REF_NAME" && return
+              sleep $pause
+            done
+            return 1
+          }
+          ok=true
+          start hourly.yml || ok=false # first, so that the clock does not depend on the scan
+          start site.yml || ok=false
+          $ok

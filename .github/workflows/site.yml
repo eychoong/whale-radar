@@ -1,10 +1,8 @@
-# Tests, scans the market, reads SEC filings, publishes site/ to GitHub Pages.
+# Tests, scans the market, reads SEC filings, publishes site/ to GitHub Pages. Started every hour by hourly.yml.
 # The SEC refuses automated readers that give no contact, so the filings need the repository secret SEC_USER_AGENT
 # ("name email"). It is a secret, not a variable, because logs of a public repository are public.
 name: site
 on:
-  schedule:
-    - cron: "17 * * * *"
   push:
     branches: [main]
   workflow_dispatch:
@@ -16,6 +14,20 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  # Starts the clock if no round is waiting: after the first push, or when a round was lost.
+  clock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api=repos/$GITHUB_REPOSITORY/actions/workflows/hourly.yml
+          waiting=$(gh api "$api/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed" and .status != "in_progress")] | length')
+          echo "rounds waiting: $waiting"
+          [ "$waiting" != 0 ] || gh api -X POST "$api/dispatches" -f ref="$GITHUB_REF_NAME"
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
